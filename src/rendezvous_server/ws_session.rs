@@ -35,6 +35,16 @@ static MAX_SESSIONS: Lazy<usize> = Lazy::new(|| {
         get_arg("MAX_WS_SESSIONS").parse().unwrap_or(10_000)
     }
 });
+/// Sessions one source may hold, so that one network cannot fill the table. hbbs already stops
+/// an address at 300 device ids; this also holds for an IPv6 network, where every device and
+/// every attacker has addresses to spare.
+static MAX_SESSIONS_PER_SOURCE: Lazy<usize> = Lazy::new(|| {
+    if cfg!(test) {
+        3
+    } else {
+        get_arg("MAX_WS_SESSIONS_PER_SOURCE").parse().unwrap_or(300)
+    }
+});
 static NEXT_CONN_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Every punch hole request is recorded in one global list. A test that counts that list and the
@@ -45,6 +55,8 @@ pub(super) static PUNCH_REQS_TEST_LOCK: Lazy<TokioMutex<()>> = Lazy::new(|| Toki
 pub(super) struct WsSession {
     /// Tells this connection from an older one of the same device.
     conn_id: u64,
+    /// Where the device connected from, see `source_of`.
+    source: IpAddr,
     tx: mpsc::Sender<RendezvousMessage>,
 }
 
@@ -63,6 +75,27 @@ pub(super) fn as_register_pk(bytes: &[u8]) -> Option<RegisterPk> {
         Some(rendezvous_message::Union::RegisterPk(rk)) => Some(rk),
         _ => None,
     }
+}
+
+/// What the session limit counts as one source: an IPv4 address, or an IPv6 /64, the network a
+/// single site is given.
+fn source_of(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V4(_) => ip,
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),
+            None => IpAddr::V6(Ipv6Addr::from(u128::from(v6) & !u128::from(u64::MAX))),
+        },
+    }
+}
+
+/// Whether the table takes a session of device `id` from `source`. A device that has a session
+/// may always replace it.
+fn has_room(sessions: &HashMap<String, WsSession>, id: &str, source: IpAddr) -> bool {
+    sessions.contains_key(id)
+        || (sessions.len() < *MAX_SESSIONS
+            && sessions.values().filter(|x| x.source == source).count()
+                < *MAX_SESSIONS_PER_SOURCE)
 }
 
 async fn next_queued(bound: &mut Option<Bound>) -> Option<RendezvousMessage> {
@@ -205,12 +238,11 @@ impl RendezvousServer {
     ) -> Option<register_pk_response::Result> {
         use register_pk_response::Result::{OK, SERVER_ERROR};
         let id = rk.id.clone();
-        {
-            let sessions = self.ws_sessions.lock().await;
-            if sessions.len() >= *MAX_SESSIONS && !sessions.contains_key(&id) {
-                log::warn!("Refused {id} from {addr}: {} WebSocket sessions", sessions.len());
-                return Some(SERVER_ERROR);
-            }
+        // Asked first to spare the check and the database when the table is full; `ws_bind`
+        // decides.
+        if !has_room(&*self.ws_sessions.lock().await, &id, source_of(addr.ip())) {
+            log::warn!("Refused {id} from {addr}: too many WebSocket sessions");
+            return Some(SERVER_ERROR);
         }
         let res = self.register_pk(rk, addr).await?;
         if res != OK {
@@ -223,23 +255,33 @@ impl RendezvousServer {
                 if let Some(old) = bound.take() {
                     self.ws_unbind(&old.id, old.conn_id).await;
                 }
-                *bound = Some(self.ws_bind(id, addr).await);
+                *bound = self.ws_bind(id, addr).await;
+                if bound.is_none() {
+                    return Some(SERVER_ERROR);
+                }
             }
         }
         Some(OK)
     }
 
     /// Makes this connection the session of device `id`. An older connection of the device loses
-    /// its queue and ends.
-    async fn ws_bind(&self, id: String, addr: SocketAddr) -> Bound {
+    /// its queue and ends. `None` if the table has no room.
+    async fn ws_bind(&self, id: String, addr: SocketAddr) -> Option<Bound> {
+        let source = source_of(addr.ip());
         let (tx, rx) = mpsc::channel(QUEUE_LEN);
         let conn_id = NEXT_CONN_ID.fetch_add(1, Ordering::Relaxed);
         let mut sessions = self.ws_sessions.lock().await;
-        sessions.insert(id.clone(), WsSession { conn_id, tx });
+        // Checked under the lock that covers the insert, so that registrations running at the
+        // same time cannot pass the limits together.
+        if !has_room(&sessions, &id, source) {
+            log::warn!("Refused {id} from {addr}: too many WebSocket sessions");
+            return None;
+        }
+        sessions.insert(id.clone(), WsSession { conn_id, source, tx });
         self.mark_registered(&id, addr).await;
         drop(sessions);
         log::info!("WebSocket session {conn_id} of {id} from {addr}");
-        Bound { id, conn_id, rx }
+        Some(Bound { id, conn_id, rx })
     }
 
     /// Keeps the device online, if this connection still is its session.
@@ -312,6 +354,8 @@ mod tests {
                 ));
                 std::fs::remove_file(&db).ok();
                 std::env::set_var("DB_URL", &db);
+                // The tests stand in for the reverse proxy.
+                std::env::set_var("TRUSTED_PROXIES", "127.0.0.1");
                 (PeerMap::new().await.unwrap(), db)
             };
             let (tx, udp) = mpsc::unbounded_channel();
@@ -359,8 +403,8 @@ mod tests {
         }
     }
 
-    /// A WebSocket client behind the reverse proxy: the test connects from loopback, which is
-    /// trusted to name the client address in X-Real-IP.
+    /// A WebSocket client behind the reverse proxy: the test connects from loopback, which
+    /// `TestServer` trusts to name the client address in X-Real-IP.
     struct Client {
         ws: tokio_tungstenite::WebSocketStream<TcpStream>,
     }
@@ -710,6 +754,43 @@ mod tests {
         // A device that already has a session may still reconnect.
         let mut again = Client::connect(s.ws, "10.13.0.1").await;
         assert_eq!(again.register("dev-limit-0", b"uuid", b"pk").await, OK);
+    }
+
+    #[hbb_common::tokio::test]
+    async fn one_source_cannot_fill_the_table() {
+        let s = TestServer::start().await;
+        let mut devices = Vec::new();
+        // One IPv6 network, a different address for every device.
+        for i in 0..*MAX_SESSIONS_PER_SOURCE {
+            let mut device = Client::connect(s.ws, &format!("2001:db8:0:17:{}::1", i + 1)).await;
+            assert_eq!(device.register(&format!("dev-source-{i}"), b"uuid", b"pk").await, OK);
+            devices.push(device);
+        }
+        let mut one_more = Client::connect(s.ws, "2001:db8:0:17:ffff::9").await;
+        assert_eq!(one_more.register("dev-source-more", b"uuid", b"pk").await, SERVER_ERROR);
+        assert!(!s.rs.has_ws_session("dev-source-more").await);
+
+        // Another network still gets in, and so does a device of the full one that reconnects.
+        let mut elsewhere = Client::connect(s.ws, "2001:db8:0:18::1").await;
+        assert_eq!(elsewhere.register("dev-source-elsewhere", b"uuid", b"pk").await, OK);
+        let mut again = Client::connect(s.ws, "2001:db8:0:17:1::1").await;
+        assert_eq!(again.register("dev-source-0", b"uuid", b"pk").await, OK);
+    }
+
+    #[test]
+    fn source_is_the_ipv4_address_or_the_ipv6_network() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        assert_eq!(source_of(ip("203.0.113.7")), ip("203.0.113.7"));
+        assert_eq!(source_of(ip("::ffff:203.0.113.7")), ip("203.0.113.7"));
+        assert_eq!(source_of(ip("2001:db8:1:2:3:4:5:6")), ip("2001:db8:1:2::"));
+    }
+
+    #[hbb_common::tokio::test]
+    async fn proxy_connection_without_client_address_is_refused() {
+        let s = TestServer::start().await;
+        let request = format!("ws://{}", s.ws).into_client_request().unwrap();
+        let stream = TcpStream::connect(s.ws).await.unwrap();
+        assert!(tokio_tungstenite::client_async(request, stream).await.is_err());
     }
 
     #[hbb_common::tokio::test]

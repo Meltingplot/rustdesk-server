@@ -25,6 +25,9 @@ services:
       dockerfile: testenv/server/Dockerfile
     network_mode: service:server
     command: hbbr -k _
+    # Der Proxy teilt den Netzwerk-Namensraum und verbindet sich über Loopback.
+    environment: &proxy-trust
+      TRUSTED_PROXIES: 127.0.0.1
     volumes: [serverdata:/root]
     healthcheck:
       test: ["CMD", "test", "-s", "/root/id_ed25519.pub"]
@@ -35,6 +38,7 @@ services:
     image: rustdesk-testenv-hbb:dev
     network_mode: service:server
     command: hbbs -r rustdesk.test:21117
+    environment: *proxy-trust
     volumes: [serverdata:/root]
     depends_on:
       hbbr:

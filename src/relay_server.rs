@@ -446,20 +446,12 @@ async fn make_pair(
     if ws {
         use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
         let callback = |req: &Request, response: Response| {
-            let headers = req.headers();
-            // X-Real-IP / X-Forwarded-For keep the real client IP when the
-            // WebSocket port runs behind a reverse proxy (WSS). They are believed
-            // only from a proxy named in TRUSTED_PROXIES (loopback by default):
-            // the IP counts in rate limiting and in the registration check, so
-            // nobody else may choose it. The proxy must overwrite these headers.
+            // A reverse proxy (WSS) names the real client IP in a header. It is
+            // believed only from a proxy named in TRUSTED_PROXIES: the IP counts
+            // in rate limiting and in the registration check, so nobody else may
+            // choose it.
             // https://github.com/rustdesk/rustdesk-server/issues/634
-            let real_ip = headers
-                .get("X-Real-IP")
-                .or_else(|| headers.get("X-Forwarded-For"))
-                .and_then(|header_value| header_value.to_str().ok());
-            if let Some(ip) = crate::trusted_proxy::TRUSTED_PROXIES.client_ip(addr.ip(), real_ip) {
-                addr = SocketAddr::new(ip, addr.port());
-            }
+            addr = crate::trusted_proxy::client_addr(addr, req)?;
             Ok(response)
         };
         // The message bound is set in make_pair_, once the handshake is done.
