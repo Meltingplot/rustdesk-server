@@ -96,7 +96,9 @@ Schätzung in Personentagen für jemanden mit Rust- und Tokio-Erfahrung.
 
 Fertig, wenn: ein Build aus dem Fork als Image in der Registry vorliegt.
 
-Offen: erstes Release; Sichtbarkeit des Pakets in der Registry; die Ende-zu-Ende-Szenarien laufen noch nicht im CI; `meltingplot` als Standardzweig des Forks.
+Stand 2026-12-15: Die Vorabversion `1.1.17-mp1` liegt für amd64 und arm64 in der Registry; das Paket ist öffentlich. `latest` ist noch nicht gesetzt.
+
+Offen: die Ende-zu-Ende-Szenarien laufen noch nicht im CI; `meltingplot` als Standardzweig des Forks.
 
 ### 2. `hbbs`-Patch (2–3)
 
@@ -196,6 +198,16 @@ Fertig, wenn: alle Szenarien das erwartete Ergebnis liefern, der Dauerlauf ohne 
 - Rückweg: Image-Zeile zurücksetzen und Container neu erstellen; die Datenbank ist kompatibel, weil das Schema nicht geändert wird.
 - Betriebsdokumentation nachziehen.
 
+Stand 2026-12-15: umgestellt auf die Vorabversion `1.1.17-mp1`, Unterbrechung etwa 9 Sekunden. Aufbau:
+
+- Caddy läuft im Netz des Hosts, damit er die echte Client-Adresse sieht, auch über IPv6. Ein Proxy im Compose-Netz sähe IPv6-Clients alle unter der Adresse des Docker-Gateways.
+- `hbbs` und `hbbr` veröffentlichen ihre WebSocket-Ports nur auf `127.0.0.1`. Der Proxy kommt bei ihnen unter der Gateway-Adresse des Compose-Netzes an; das Netz hat deshalb ein festes Subnetz, und genau diese eine Adresse steht in `TRUSTED_PROXIES`.
+- Geprüft von außen: Zertifikat gültig, TLS 1.2 abgelehnt, `/ws/id` und `/ws/relay` antworten auf den WebSocket-Handshake, 21118 und 21119 nicht erreichbar. Geprüft auf dem Server: Handshake mit Header angenommen, ohne Header abgewiesen.
+- Vor der Umstellung fehlte die Freigabe von TCP 80 und 443 in der vorgelagerten Firewall; ohne sie scheitert der Zertifikatsabruf.
+- Der neue Server setzt die Rechte der privaten Schlüsseldatei auf 0600.
+
+Offen: Test mit echtem Client im WebSocket-Modus, Erreichbarkeit über IPv6, vollwertiges Release.
+
 **Summe: 6,5–10 Personentage.** Die Testumgebung kostet gegenüber einer einfachen Testinstanz etwa einen halben bis ganzen Tag mehr und ersetzt dafür den größten Teil der Handtests.
 
 ## Pflege
@@ -257,4 +269,3 @@ Die Einstufung beruht auf den Abhängigkeitswegen, nicht auf einer Analyse der A
 
 1. Basis des ersten Produktiv-Images: Stand von `upstream/master` oder das nächste Release des Originals. Empfehlung: gegen `master` entwickeln und zum Zeitpunkt der Umstellung entscheiden.
 2. Mindestversion des Clients (Doku nennt 1.4.0, der Fork 1.4.1); im Test festhalten. Die Testumgebung nutzt 1.5.5.
-3. Push-Weg zum Fork: SSH aus WSL wird von GitHub abgelehnt; möglich sind HTTPS über die angemeldete `gh`-CLI oder SSH über den Windows-Agenten.
