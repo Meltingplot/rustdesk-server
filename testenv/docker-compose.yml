@@ -1,0 +1,84 @@
+# Testumgebung: RustDesk-Server (aus dem Arbeitsstand gebaut), Reverse-Proxy und zwei Linux-Clients.
+# Einstellbar über Umgebungsvariablen, siehe README.md.
+name: rustdesk-testenv
+
+services:
+  # Besitzt die Adresse "rustdesk.test" und setzt die Server-Firewall.
+  # hbbs, hbbr und der Proxy teilen sich diesen Netzwerk-Namensraum,
+  # damit alle Ports unter einer Adresse liegen wie auf einem echten Server.
+  server:
+    build:
+      context: .
+      dockerfile: net/Dockerfile
+    cap_add: [NET_ADMIN]
+    environment:
+      FW: ${SERVER_FW:-open}
+    networks:
+      net:
+        aliases: [rustdesk.test]
+    stop_grace_period: 1s
+
+  hbbr:
+    image: rustdesk-testenv-hbb:dev
+    build:
+      context: ..
+      dockerfile: testenv/server/Dockerfile
+    network_mode: service:server
+    command: hbbr -k _
+    volumes: [serverdata:/root]
+    healthcheck:
+      test: ["CMD", "test", "-s", "/root/id_ed25519.pub"]
+      interval: 1s
+      retries: 30
+
+  hbbs:
+    image: rustdesk-testenv-hbb:dev
+    network_mode: service:server
+    command: hbbs -r rustdesk.test:21117
+    volumes: [serverdata:/root]
+    depends_on:
+      hbbr:
+        condition: service_healthy
+
+  proxy:
+    image: caddy:2
+    network_mode: service:server
+    volumes:
+      - ./proxy/${PROXY_CONF:-Caddyfile}:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on: [server]
+
+  controlled:
+    build: &client-build
+      context: .
+      dockerfile: client/Dockerfile
+    image: rustdesk-testenv-client:1.5.5
+    cap_add: [NET_ADMIN]
+    environment:
+      FW: ${CONTROLLED_FW:-open}
+      WS: ${CONTROLLED_WS:-N}
+    volumes: &client-volumes
+      - serverdata:/serverdata:ro
+      - caddydata:/caddydata:ro
+    networks: [net]
+    depends_on: [hbbs, proxy]
+    stop_grace_period: 2s
+
+  controller:
+    build: *client-build
+    image: rustdesk-testenv-client:1.5.5
+    cap_add: [NET_ADMIN]
+    environment:
+      FW: ${CONTROLLER_FW:-open}
+      WS: ${CONTROLLER_WS:-N}
+    volumes: *client-volumes
+    networks: [net]
+    depends_on: [hbbs, proxy]
+    stop_grace_period: 2s
+
+networks:
+  net:
+
+volumes:
+  serverdata:
+  caddydata:

@@ -1,0 +1,15 @@
+# Szenarien für run.sh. Spalten, durch Tabulator getrennt:
+# name	server_fw	proxy_conf	controlled_ws	controlled_fw	controller_ws	controller_fw	registriert	sitzung
+# "registriert" und "sitzung" sind das Soll-Ergebnis mit fertigem Patch (ja/nein).
+regression	open	Caddyfile	N	open	N	open	ja	ja
+zielbild	open	Caddyfile	Y	only-443	Y	only-443	ja	ja
+doku-modus	only-443	Caddyfile	Y	open	Y	open	ja	ja
+gemischt-gesteuert-wss	open	Caddyfile	Y	only-443	N	open	ja	ja
+gemischt-steuernd-wss	open	Caddyfile	N	open	Y	only-443	ja	ja
+server-ws-ports-zu	no-ws-direct	Caddyfile	Y	only-443	Y	only-443	ja	ja
+falsch-ohne-wss-hinter-443	open	Caddyfile	N	only-443	N	open	nein	nein
+falsch-server-nur-443-ohne-wss	only-443	Caddyfile	N	open	N	open	nein	nein
+falsch-443-gesperrt	open	Caddyfile	Y	no-443	N	open	nein	nein
+falsch-udp-gesperrt-ohne-wss	open	Caddyfile	N	no-udp	N	open	nein	nein
+falsch-steuernd-ohne-wss-hinter-443	open	Caddyfile	N	open	N	only-443	ja	nein
+falsch-proxy-ohne-relay	open	Caddyfile.no-relay	Y	only-443	Y	only-443	ja	nein

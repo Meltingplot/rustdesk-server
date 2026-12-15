@@ -1,0 +1,22 @@
+{
+	skip_install_trust
+	admin off
+}
+
+rustdesk.test {
+	tls internal
+
+	handle /ws/id* {
+		reverse_proxy 127.0.0.1:21118 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+	handle /ws/relay* {
+		reverse_proxy 127.0.0.1:21119 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+	handle {
+		respond 404
+	}
+}

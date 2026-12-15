@@ -8,7 +8,7 @@ Die Regeln des Originals gelten weiter: @AGENTS.md
 
 - `upstream`: das Original. `master` folgt `upstream/master` und bekommt keine eigenen Commits.
 - `meltingplot`: Original plus unsere Commits. Wird auf neue Stände des Originals rebased, nicht gemergt.
-- Ein `origin` gibt es erst, wenn der öffentliche Fork angelegt ist.
+- `origin`: unser öffentlicher Fork `Meltingplot/rustdesk-server`.
 - `libs/hbb_common` ist ein Submodul (Protokoll und gemeinsamer Code mit dem Client). Dort nichts ändern.
 
 ## Bauen und Testen
@@ -18,6 +18,15 @@ git submodule update --init --recursive
 cargo build --release        # erzeugt hbbs, hbbr, rustdesk-utils
 cargo test
 cargo test <name>            # einzelner Test
+```
+
+Ende-zu-Ende-Tests mit echten RustDesk-Clients laufen in Docker Compose, siehe `testenv/README.md`:
+
+```bash
+cd testenv
+docker compose build hbbr    # Server aus dem Arbeitsstand bauen
+./run.sh                     # alle Szenarien aus scenarios.tsv
+./run.sh zielbild            # ein Szenario
 ```
 
 ## Aufbau
@@ -51,7 +60,8 @@ Der Pro-Server ist nicht offen; maßgeblich ist, was der Client erwartet.
 
 - Abstand zum Original klein halten: neuer Code in eigene Funktionen und möglichst eigene Dateien, bestehende Zeilen nur ändern, wo es nötig ist.
 - Die Registrierungsprüfungen für UDP und WebSocket laufen über dieselbe Funktion. Keine Prüfung für WebSocket abschwächen oder auslassen.
-- `hbbs` und `hbbr` vertrauen `X-Real-IP` ungeprüft. Die WebSocket-Ports sind nur hinter einem Reverse-Proxy zu betreiben, der den Header überschreibt.
+- Geräte-Sitzungen werden nur nach Geräte-ID zugeordnet und erst nach bestandener Registrierung gebunden. Keine Adresse, auch keine aus einem Header, darf über die Zustellung entscheiden. Die Regeln stehen in `PLAN.md` unter „Sicherheitsanforderungen“; jede hat einen Test, der den Angriff versucht.
+- `X-Real-IP` zählt in der Registrierung als Merkmal. Die WebSocket-Ports sind nur hinter einem Reverse-Proxy zu betreiben, der den Header überschreibt.
 - Das Datenbankschema nicht ändern, damit der Rückweg auf das Original-Image offen bleibt.
 - Jede Verhaltensänderung braucht einen Test; das veröffentlichte Image hängt an bestandenen Tests.
 - Keine Zugangsdaten, Schlüssel oder internen Serverdetails in dieses Repo; es wird veröffentlicht.
