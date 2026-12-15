@@ -8,7 +8,7 @@ Docker-Compose-Projekt mit RustDesk-Server (aus dem Arbeitsstand gebaut), Revers
 |---|---|
 | `server` | Besitzt die Adresse `rustdesk.test` und setzt die Server-Firewall. |
 | `hbbs`, `hbbr` | Aus dem Repo gebaut, teilen sich die Adresse von `server`. |
-| `proxy` | Caddy mit TLS auf 443, leitet `/ws/id` an 21118 und `/ws/relay` an 21119. |
+| `proxy` | Caddy mit TLS 1.3 auf 443, leitet `/ws/id` an 21118 und `/ws/relay` an 21119. |
 | `controlled` | RustDesk-Client unter Xvfb, die gesteuerte Seite. |
 | `controller` | RustDesk-Client unter Xvfb, die steuernde Seite. |
 

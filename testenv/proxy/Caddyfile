@@ -4,7 +4,10 @@
 }
 
 rustdesk.test {
-	tls internal
+	# Nur TLS 1.3: jeder Schlüsselaustausch ist kurzlebig (Forward Secrecy).
+	tls internal {
+		protocols tls1.3
+	}
 
 	handle /ws/id* {
 		reverse_proxy 127.0.0.1:21118 {
