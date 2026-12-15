@@ -49,6 +49,19 @@ In `rendezvous_server.rs`:
 
 `src/peer.rs` hält die Geräte im Speicher und schreibt über `src/database.rs` nach SQLite. Der Online-Status steht nur im Speicher.
 
+Unsere Ergänzungen:
+
+- `src/rendezvous_server/ws_session.rs`: Registrierung über WebSocket. Ein Gerät, das sich am WebSocket-Port registriert, behält die Verbindung als Sitzung; `PunchHole` und `RequestRelay` gehen darüber statt per UDP. Der Server schickt alle 12 s eine leere Nachricht, die Antwort hält das Gerät online.
+- `register_pk` in `rendezvous_server.rs`: die Registrierungsprüfung, von UDP und WebSocket gemeinsam genutzt.
+- `src/trusted_proxy.rs`: `X-Real-IP` und `X-Forwarded-For` gelten nur von Adressen aus `TRUSTED_PROXIES`, in `hbbs` und `hbbr`.
+
+Neue Einstellungen (Umgebungsvariable oder `.env`, wie die übrigen):
+
+| Name | Standard | Bedeutung |
+|---|---|---|
+| `TRUSTED_PROXIES` | Loopback | Adressen oder Netze des Reverse-Proxys, durch Komma getrennt. Läuft der Proxy in einem eigenen Container, muss dessen Adresse hier stehen, sonst sieht der Server alle Clients unter der Proxy-Adresse. |
+| `MAX_WS_SESSIONS` | 10000 | Obergrenze gleichzeitiger Geräte-Sitzungen über WebSocket. |
+
 ## Verhalten des Clients nachschlagen
 
 Der Pro-Server ist nicht offen; maßgeblich ist, was der Client erwartet.

@@ -95,6 +95,12 @@ Die sieben Punkte der Lösungsskizze und die Sicherheitsanforderungen, einschlie
 
 Fertig, wenn: ein WebSocket-Client sich registriert, online angezeigt wird, eine Verbindungsanfrage erhält und nach Verbindungsabbruch innerhalb von `REG_TIMEOUT` offline ist.
 
+Stand 2026-12-15: umgesetzt in `src/rendezvous_server/ws_session.rs` und `src/trusted_proxy.rs`. In `rendezvous_server.rs` ist die Registrierungsprüfung zur Funktion `register_pk` geworden; sonst sind es wenige Zeilen an fünf Stellen. Abweichungen von der Skizze:
+
+- Der Server setzt `keep_alive` nicht, weil der Heartbeat alle 12 s unter dem Standardwert des Clients bleibt.
+- Eine Verbindung ohne Sitzung wird nach drei abgelehnten Registrierungen geschlossen und darf nichts anderes als eine Registrierung senden.
+- Registriert ein Gerät auf seiner Verbindung eine andere ID, wandert die Sitzung dorthin.
+
 ### 3. Automatische Tests (1–1,5)
 
 Im Prozess gestarteter Server, Test-Clients nach dem Muster der vorhandenen WebSocket-Tests in `relay_server.rs`:
@@ -109,6 +115,8 @@ Im Prozess gestarteter Server, Test-Clients nach dem Muster der vorhandenen WebS
 
 Fertig, wenn: die Tests im CI laufen und die Veröffentlichung des Images davon abhängt.
 
+Stand 2026-12-15: 16 Tests zur Sitzung und 4 zur Proxy-Prüfung, lokal mit `cargo test`. Die Angriffsversuche zu den Sicherheitsanforderungen 1 bis 3 sind abgedeckt, Anforderung 4 über die Tests der Proxy-Liste. Offen: Einbindung ins CI (Paket 1).
+
 ### 4. Geräte-Übersicht (0,5)
 
 - Neues Admin-Kommando `peers` in `check_cmd`: ID, IP, Online-Status, Transportweg (UDP oder WSS), Zeit seit letzter Registrierung.
@@ -122,7 +130,7 @@ Fertig, wenn: ein Aufruf in der Testumgebung die Liste liefert und die Tests sie
 Liegt in `testenv/` und läuft lokal, ohne den Produktivserver zu berühren.
 
 - **Server:** `hbbs` und `hbbr` aus dem Arbeitsstand gebaut, dazu ein Reverse-Proxy mit TLS auf 443. Alle drei teilen sich eine Adresse unter dem Namen `rustdesk.test`.
-- **Proxy:** Pfade `/ws/id` und `/ws/relay`; `X-Real-IP` wird vom Proxy überschrieben. Die Test-CA wird in den Clients als vertrauenswürdig eingetragen, damit die normale Zertifikatsprüfung greift.
+- **Proxy:** Pfade `/ws/id` und `/ws/relay`, nur TLS 1.3; `X-Real-IP` wird vom Proxy überschrieben. Die Test-CA wird in den Clients als vertrauenswürdig eingetragen, damit die normale Zertifikatsprüfung greift.
 - **Clients:** zwei Linux-Container mit dem offiziellen RustDesk-Client unter Xvfb, einer gesteuert, einer steuernd. Pro Client einstellbar: WebSocket an oder aus, Firewall-Profil.
 - **Firewall-Profile:** per `iptables` im jeweiligen Container, für den Server und jeden Client getrennt. Damit lassen sich richtige und falsche Konfigurationen gezielt herstellen.
 - **Ablauf:** ein Skript startet ein Szenario, wartet auf die Registrierung, baut eine Sitzung auf und vergleicht das Ergebnis mit der Erwartung.
@@ -130,6 +138,8 @@ Liegt in `testenv/` und läuft lokal, ohne den Produktivserver zu berühren.
 Fertig, wenn: das Szenario „beide Seiten über UDP“ grün ist und das Szenario „gesteuerte Seite nur 443“ mit dem unveränderten Server erwartungsgemäß rot ist.
 
 Stand 2026-12-15: umgesetzt, 12 Szenarien in `testenv/scenarios.tsv`. Gegen den unveränderten Server liefern 7 das Soll-Ergebnis; die 5 Abweichungen sind genau die Szenarien, die eine Registrierung über WSS brauchen. Steuern über WSS hinter einer Nur-443-Firewall funktioniert bereits mit dem Original. Noch offen: Proxy mit Leerlauf-Timeout, gefälschter `X-Real-IP`, Neustarts und Dauerlauf.
+
+Mit dem Patch aus Paket 2 liefern alle 12 Szenarien das Soll-Ergebnis, auch mit dem auf TLS 1.3 beschränkten Proxy.
 
 ### 6. Ende-zu-Ende-Tests (1–1,5, plus 2–3 Kalendertage Dauerlauf)
 
@@ -171,6 +181,8 @@ Fertig, wenn: alle Szenarien das erwartete Ergebnis liefern, der Dauerlauf ohne 
 
 - Vorher `who` prüfen und ein Wartungsfenster vereinbaren; die Umstellung trennt alle Sitzungen.
 - Proxy-Container ergänzen, Image von `rustdesk/rustdesk-server` auf das eigene umstellen, Veröffentlichung von 21118 und 21119 entfernen.
+- `TRUSTED_PROXIES` für `hbbs` und `hbbr` auf die Adresse des Proxy-Containers setzen; ohne das sieht der Server alle WSS-Clients unter der Proxy-Adresse, und die Ratenbegrenzung trifft alle gemeinsam.
+- Proxy nur mit TLS 1.3 betreiben.
 - Schlüssel und Peer-Datenbank bleiben unverändert.
 - Rückweg: Image-Zeile zurücksetzen und Container neu erstellen; die Datenbank ist kompatibel, weil das Schema nicht geändert wird.
 - Betriebsdokumentation nachziehen.
