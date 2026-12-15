@@ -1,0 +1,18 @@
+# Bekannte Meldungen, die sich im Fork nicht beheben lassen; Begründung in PLAN.md
+# unter "Versionen und Abhängigkeiten". Jede neue Meldung lässt den Job "audit" fehlschlagen.
+[advisories]
+ignore = [
+    # über sqlx 0.6; behoben erst mit sqlx 0.8
+    "RUSTSEC-2022-0090", # libsqlite3-sys
+    "RUSTSEC-2026-0459", # libsqlite3-sys
+    "RUSTSEC-2024-0363", # sqlx
+    "RUSTSEC-2024-0336", # rustls 0.20
+    "RUSTSEC-2026-0349", # rustls 0.20
+    "RUSTSEC-2026-0381", # webpki-roots
+    "RUSTSEC-2025-0009", # ring 0.16
+    # keine korrigierte Version
+    "RUSTSEC-2025-0040", # users
+    # werden für Linux nicht gebaut
+    "RUSTSEC-2026-0387", # crypto-bigint
+    "RUSTSEC-2026-0620", # curve25519-dalek
+]

@@ -22,7 +22,7 @@ services:
     image: rustdesk-testenv-hbb:dev
     build:
       context: ..
-      dockerfile: testenv/server/Dockerfile
+      dockerfile: docker-meltingplot/Dockerfile
     network_mode: service:server
     command: hbbr -k _
     # Der Proxy teilt den Netzwerk-Namensraum und verbindet sich über Loopback.

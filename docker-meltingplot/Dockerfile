@@ -1,5 +1,8 @@
-# Baut hbbs, hbbr und rustdesk-utils aus dem Arbeitsstand des Repos.
-# Build-Kontext ist das Repo-Wurzelverzeichnis.
+# Image des Forks: hbbs, hbbr und rustdesk-utils, gebaut aus dem Stand des Repos.
+# Aufbau wie docker-classic (Programme in /usr/bin, Arbeitsverzeichnis /root),
+# damit es das Original-Image ohne Änderung der Aufrufe ersetzt.
+# Build-Kontext ist das Repo-Wurzelverzeichnis. Die Testumgebung in testenv/
+# und die Veröffentlichung bauen aus dieser Datei.
 FROM rust:1-trixie AS build
 WORKDIR /src
 COPY . .
