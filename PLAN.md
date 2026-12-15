@@ -57,9 +57,14 @@ Eine WebSocket-Sitzung ist der Zustellweg für Verbindungsanfragen an ein Gerät
 3. **Ersetzen nur über denselben Weg.** Eine bestehende Sitzung wird ausschließlich durch eine neue Verbindung ersetzt, die Regel 2 für dieselbe ID erfüllt. Das Ende einer alten Verbindung räumt nie eine neuere Sitzung ab (Sitzungsnummer).
 4. **Header nur vom Proxy.** `hbbs` und `hbbr` übernehmen `X-Real-IP` heute ungeprüft. Weil die IP in Regel 2 als Merkmal zählt, wird der Header künftig nur ausgewertet, wenn die Verbindung von einer als Proxy eingetragenen Adresse kommt; sonst gilt die echte Gegenstelle. Das schützt auch dann, wenn der Port versehentlich offen bleibt.
 5. **Ports zu.** 21118 und 21119 sind nur für den Proxy erreichbar, und der Proxy überschreibt `X-Real-IP`.
-6. **Keine neuen Adress-Schlüssel.** Das Original legt kurzlebige Verbindungen der steuernden Seite nach Adresse ab (`tcp_punch`). Das bleibt unverändert, wird aber nicht auf Geräte-Sitzungen ausgedehnt.
+6. **Ein Header, ein Eintrag.** Gelesen wird genau ein Header (`REAL_IP_HEADER`, Standard `X-Real-IP`) und davon der letzte Eintrag, also der, den der Proxy selbst geschrieben hat. Einen zweiten Header als Ersatz zu lesen, ließe den Client seine Adresse wählen, sobald der Proxy nur einen von beiden setzt. Nennt ein eingetragener Proxy keine Client-Adresse, wird die Verbindung abgewiesen statt unter der Proxy-Adresse gezählt.
+7. **Kein Vertrauen ohne Eintrag.** Ohne `TRUSTED_PROXIES` wird keinem Header geglaubt, auch nicht über Loopback.
+8. **Grenzen für Sitzungen.** Höchstens `MAX_WS_SESSIONS` insgesamt und `MAX_WS_SESSIONS_PER_SOURCE` je Quelle (IPv4-Adresse oder IPv6-/64-Netz), geprüft unter derselben Sperre wie das Eintragen. Ein Gerät mit bestehender Sitzung darf sie immer ersetzen.
+9. **Keine neuen Adress-Schlüssel.** Das Original legt kurzlebige Verbindungen der steuernden Seite nach Adresse ab (`tcp_punch`). Das bleibt unverändert, wird aber nicht auf Geräte-Sitzungen ausgedehnt.
 
 Jede Regel bekommt einen Test, der den Angriff versucht: fremde UUID für eine vergebene ID, zweite Verbindung mit derselben vorgetäuschten Adresse, gefälschter Header von einer Nicht-Proxy-Adresse, Schlüsselwechsel von fremder IP.
+
+Bekannte Grenze der Sitzungsgrenzen: Wer über viele Netze verfügt, kann die Tabelle trotzdem füllen; neue Geräte werden dann abgewiesen, bestehende Sitzungen bleiben. Über UDP hat das Original gar keine Obergrenze. Zusätzlich kann der Proxy Verbindungen je Adresse begrenzen.
 
 Bekannte Grenze des Originals, die bleibt: Die Registrierung beweist nicht den Besitz des privaten Schlüssels. Wer UUID und Schlüssel eines Geräts kennt, kann dessen ID auch heute schon über UDP von anderer Stelle registrieren.
 
@@ -81,13 +86,17 @@ Schätzung in Personentagen für jemanden mit Rust- und Tokio-Erfahrung.
 
 ### 1. Fork und CI (0,5–1)
 
-- Gebaut wird im Container (`testenv/server/Dockerfile`); lokal ist keine Rust-Toolchain installiert.
-- Der öffentliche Fork `Meltingplot/rustdesk-server` ist als `origin` eingetragen; `meltingplot` wird dort Standardzweig.
-- Eigener Workflow in neuer Datei: `cargo test`, dann Image im Aufbau von `docker-classic` mit `hbbs`, `hbbr` und `rustdesk-utils`, Veröffentlichung in der Registry.
-- `latest` nur setzen, wenn die Tests bestanden sind.
-- Den Workflow `build.yaml` des Originals im Fork deaktivieren statt ändern; er erwartet Docker-Hub-Zugangsdaten.
+- Der öffentliche Fork `Meltingplot/rustdesk-server` ist als `origin` eingetragen; der Zweig `meltingplot` liegt dort.
+- Eigener Workflow `.github/workflows/meltingplot.yml`, nur mit Actions von GitHub selbst:
+  - bei jedem Push: `cargo test` im Image `rust:1-trixie`, `cargo audit`, Probe-Build des Images für amd64 und arm64.
+  - bei einem veröffentlichten GitHub-Release zusätzlich: Image nach `ghcr.io/meltingplot/rustdesk-server`, Tag = Name des Release-Tags. `latest` nur für vollwertige Releases, nicht für Vorabversionen.
+- Das Image hängt an bestandenen Tests. `cargo audit` läuft daneben und blockiert kein Release; bekannte, nicht behebbare Meldungen stehen in `.cargo/audit.toml`.
+- Das Image entsteht aus `docker-meltingplot/Dockerfile`: Aufbau wie `docker-classic` (Programme in `/usr/bin`, Arbeitsverzeichnis `/root`), aber auf `debian:trixie-slim` statt `scratch` und mit `rustdesk-utils`. Die Testumgebung baut aus derselben Datei, getestet wird also, was veröffentlicht wird.
+- Release-Tags heißen `<Version des Originals>-mp<n>`, zum Beispiel `1.1.17-mp1`. Auf dieses Muster reagiert `build.yaml` des Originals nicht; die Datei bleibt unverändert.
 
 Fertig, wenn: ein Build aus dem Fork als Image in der Registry vorliegt.
+
+Offen: erstes Release; Sichtbarkeit des Pakets in der Registry; die Ende-zu-Ende-Szenarien laufen noch nicht im CI; `meltingplot` als Standardzweig des Forks.
 
 ### 2. `hbbs`-Patch (2–3)
 
@@ -115,7 +124,7 @@ Im Prozess gestarteter Server, Test-Clients nach dem Muster der vorhandenen WebS
 
 Fertig, wenn: die Tests im CI laufen und die Veröffentlichung des Images davon abhängt.
 
-Stand 2026-12-15: 16 Tests zur Sitzung und 4 zur Proxy-Prüfung, lokal mit `cargo test`. Die Angriffsversuche zu den Sicherheitsanforderungen 1 bis 3 sind abgedeckt, Anforderung 4 über die Tests der Proxy-Liste. Offen: Einbindung ins CI (Paket 1).
+Stand 2026-12-15: 19 Tests zur Sitzung und 6 zur Proxy-Prüfung. Die Angriffsversuche zu den Sicherheitsanforderungen 1 bis 3 sind abgedeckt, die Anforderungen 4, 6 und 7 über die Tests der Proxy-Prüfung, Anforderung 8 über die Tests der Sitzungsgrenzen. Die Tests laufen im CI (Paket 1).
 
 ### 4. Geräte-Übersicht (0,5)
 
@@ -181,7 +190,7 @@ Fertig, wenn: alle Szenarien das erwartete Ergebnis liefern, der Dauerlauf ohne 
 
 - Vorher `who` prüfen und ein Wartungsfenster vereinbaren; die Umstellung trennt alle Sitzungen.
 - Proxy-Container ergänzen, Image von `rustdesk/rustdesk-server` auf das eigene umstellen, Veröffentlichung von 21118 und 21119 entfernen.
-- `TRUSTED_PROXIES` für `hbbs` und `hbbr` auf die Adresse des Proxy-Containers setzen; ohne das sieht der Server alle WSS-Clients unter der Proxy-Adresse, und die Ratenbegrenzung trifft alle gemeinsam.
+- `TRUSTED_PROXIES` für `hbbs` und `hbbr` auf die Adresse des Proxy-Containers setzen; ohne das sieht der Server alle WSS-Clients unter der Proxy-Adresse, und die Ratenbegrenzung trifft alle gemeinsam. Im Log steht dann bei jeder Verbindung ein Hinweis auf den ignorierten Header.
 - Proxy nur mit TLS 1.3 betreiben.
 - Schlüssel und Peer-Datenbank bleiben unverändert.
 - Rückweg: Image-Zeile zurücksetzen und Container neu erstellen; die Datenbank ist kompatibel, weil das Schema nicht geändert wird.

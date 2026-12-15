@@ -53,14 +53,26 @@ Unsere Ergänzungen:
 
 - `src/rendezvous_server/ws_session.rs`: Registrierung über WebSocket. Ein Gerät, das sich am WebSocket-Port registriert, behält die Verbindung als Sitzung; `PunchHole` und `RequestRelay` gehen darüber statt per UDP. Der Server schickt alle 12 s eine leere Nachricht, die Antwort hält das Gerät online.
 - `register_pk` in `rendezvous_server.rs`: die Registrierungsprüfung, von UDP und WebSocket gemeinsam genutzt.
-- `src/trusted_proxy.rs`: `X-Real-IP` und `X-Forwarded-For` gelten nur von Adressen aus `TRUSTED_PROXIES`, in `hbbs` und `hbbr`.
+- `src/trusted_proxy.rs`: Der Header mit der Client-Adresse gilt nur von Adressen aus `TRUSTED_PROXIES`, in `hbbs` und `hbbr`. Gelesen wird genau ein Header und davon der letzte Eintrag. Ein eingetragener Proxy ohne Client-Adresse wird abgewiesen.
 
 Neue Einstellungen (Umgebungsvariable oder `.env`, wie die übrigen):
 
 | Name | Standard | Bedeutung |
 |---|---|---|
-| `TRUSTED_PROXIES` | Loopback | Adressen oder Netze des Reverse-Proxys, durch Komma getrennt. Läuft der Proxy in einem eigenen Container, muss dessen Adresse hier stehen, sonst sieht der Server alle Clients unter der Proxy-Adresse. |
+| `TRUSTED_PROXIES` | leer | Adressen oder Netze des Reverse-Proxys, durch Komma getrennt. Leer heißt: keinem Header wird geglaubt, alle Clients hinter einem Proxy zählen unter dessen Adresse. Hinter einem Proxy immer setzen. |
+| `REAL_IP_HEADER` | `X-Real-IP` | Der eine Header, in dem der Proxy die Client-Adresse nennt. Der Proxy muss ihn überschreiben oder anhängen; gezählt wird der letzte Eintrag. |
 | `MAX_WS_SESSIONS` | 10000 | Obergrenze gleichzeitiger Geräte-Sitzungen über WebSocket. |
+| `MAX_WS_SESSIONS_PER_SOURCE` | 300 | Obergrenze je Quelle: IPv4-Adresse oder IPv6-/64-Netz. |
+
+## CI und Release
+
+`.github/workflows/meltingplot.yml` ist unser Workflow; `build.yaml` gehört dem Original und bleibt unverändert.
+
+- Push auf `meltingplot`: `cargo test`, `cargo audit`, Probe-Build des Images für amd64 und arm64.
+- Veröffentlichtes GitHub-Release: zusätzlich Image nach `ghcr.io/meltingplot/rustdesk-server:<Tag>`; `latest` nur, wenn es keine Vorabversion ist.
+- Release-Tags: `<Version des Originals>-mp<n>`, zum Beispiel `1.1.17-mp1`. Andere Formen lehnt der Workflow ab; Tags im Format des Originals würden `build.yaml` auslösen.
+- Das Image entsteht aus `docker-meltingplot/Dockerfile`, derselben Datei wie in der Testumgebung.
+- Neue Meldung von `cargo audit`: beheben oder mit Begründung in `.cargo/audit.toml` eintragen.
 
 ## Verhalten des Clients nachschlagen
 
