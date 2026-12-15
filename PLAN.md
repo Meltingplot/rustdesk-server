@@ -195,6 +195,45 @@ Fertig, wenn: alle Szenarien das erwartete Ergebnis liefern, der Dauerlauf ohne 
 - Pro Release: `meltingplot` auf den neuen Stand rebasen, Tests, Image. Ohne Konflikte etwa eine Stunde, mit Konflikten bis zu einem halben Tag.
 - Neuen Code in eigene Funktionen und, wo möglich, eigene Dateien legen, damit Rebase-Konflikte selten bleiben.
 - AGPL-3.0: Der Quellcode des laufenden Servers bleibt öffentlich.
+- CI führt `cargo audit` aus und meldet neue Einträge.
+
+## Versionen und Abhängigkeiten
+
+Geprüft am 2026-12-15.
+
+Eigene Dateien (`testenv/`):
+
+| Baustein | Stand | Bewertung |
+|---|---|---|
+| `alpine` | 3.21 → 3.25 | 3.21 war seit 2026-11-01 ohne Support. Umgestellt. |
+| `debian` (Server-Laufzeit, Client) | 12 → 13 | 12 ist nur noch Altversion. Umgestellt. |
+| `rust` (Build) | `1-bookworm` → `1-trixie` | folgt der stabilen Rust-Version. |
+| `caddy:2` | 2.11.9 | aktuell; folgt der Hauptversion 2. |
+| RustDesk-Client | 1.5.5 | aktuell (2026-12-08), mit Prüfsumme festgelegt. |
+
+Nach der Umstellung liefern `regression`, `zielbild` und `doku-modus` weiter das Soll-Ergebnis.
+
+Aus dem Original übernommen, von uns nicht verwendet:
+
+| Baustein | Stand | Aktuell |
+|---|---|---|
+| `.github/workflows/build.yaml`: `actions-rs/toolchain`, `actions-rs/cargo` | v1 | beide Projekte sind archiviert, letztes Release 2020 |
+| `actions/checkout`, `actions/setup-node` | v3, Node 16 | v7 |
+| `docker/*`-Actions | v2 bis v5 | v4 bis v7 |
+| `softprops/action-gh-release` | v1 | v3 |
+| `docker/Dockerfile`: s6-overlay | 3.2.0.0 | 3.2.3.2 |
+
+Der eigene Workflow aus Paket 1 entsteht in einer neuen Datei mit aktuellen Versionen; die Datei des Originals bleibt unverändert und im Fork deaktiviert.
+
+Rust-Abhängigkeiten (`cargo audit` über `Cargo.lock`, 587 Pakete):
+
+- 31 Schwachstellenmeldungen, dazu 14 Pakete ohne Pflege. Keine stammt aus unserem Patch; er fügt keine Abhängigkeit hinzu.
+- Ein reines Aktualisieren der Lock-Datei (`cargo update`) senkt die Zahl auf 10. Gebaut und getestet ist dieser Stand noch nicht.
+- Von den verbleibenden 10 hängen 7 an `sqlx` 0.6 (mitgeliefertes SQLite, `rustls` 0.20, `webpki-roots`, `ring` 0.16); das zu beheben heißt, auf `sqlx` 0.8 umzustellen. `users` hat keine Korrektur. `curve25519-dalek` und `crypto-bigint` werden für Linux nicht gebaut.
+- `axum` ist als Abhängigkeit eingetragen, wird im Server-Code aber nicht benutzt.
+- Das Submodul `hbb_common` steht auf dem Stand vom 2026-07-26, 152 Commits hinter dessen Hauptzweig. Den Stand legt das Original fest.
+
+Die Einstufung beruht auf den Abhängigkeitswegen, nicht auf einer Analyse der Ausnutzbarkeit.
 
 ## Risiken
 
@@ -205,6 +244,7 @@ Fertig, wenn: alle Szenarien das erwartete Ergebnis liefern, der Dauerlauf ohne 
 
 ## Offene Punkte
 
+0. Lock-Datei im Fork aktualisieren (31 → 10 Meldungen) oder beim Stand des Originals bleiben. Empfehlung: aktualisieren, abgesichert durch Unit- und Ende-zu-Ende-Tests; die Umstellung auf `sqlx` 0.8 beim Original melden statt selbst durchführen.
 1. Basis des ersten Produktiv-Images: Stand von `upstream/master` oder das nächste Release des Originals. Empfehlung: gegen `master` entwickeln und zum Zeitpunkt der Umstellung entscheiden.
 2. Mindestversion des Clients (Doku nennt 1.4.0, der Fork 1.4.1); im Test festhalten. Die Testumgebung nutzt 1.5.5.
 3. Push-Weg zum Fork: SSH aus WSL wird von GitHub abgelehnt; möglich sind HTTPS über die angemeldete `gh`-CLI oder SSH über den Windows-Agenten.

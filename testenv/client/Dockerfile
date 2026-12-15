@@ -1,5 +1,5 @@
 # Offizieller RustDesk-Client für Linux unter Xvfb. Build-Kontext ist testenv/.
-FROM debian:bookworm-slim
+FROM debian:trixie-slim
 ARG RUSTDESK_VERSION=1.5.5
 ARG RUSTDESK_SHA256=351ad84e10042e061170287ef5332c9fd8d2c8a41596441ea1fefbc452f4f26f
 ENV DEBIAN_FRONTEND=noninteractive

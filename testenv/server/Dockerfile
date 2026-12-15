@@ -1,6 +1,6 @@
 # Baut hbbs, hbbr und rustdesk-utils aus dem Arbeitsstand des Repos.
 # Build-Kontext ist das Repo-Wurzelverzeichnis.
-FROM rust:1-bookworm AS build
+FROM rust:1-trixie AS build
 WORKDIR /src
 COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
@@ -10,7 +10,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
  && mkdir /out \
  && cp target/release/hbbs target/release/hbbr target/release/rustdesk-utils /out/
 
-FROM debian:bookworm-slim
+FROM debian:trixie-slim
 COPY --from=build /out/ /usr/bin/
 WORKDIR /root
 ENV HOME=/root

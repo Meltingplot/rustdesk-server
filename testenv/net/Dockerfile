@@ -1,6 +1,6 @@
 # Besitzt die Netzadresse des Servers (hbbs, hbbr und Proxy hängen sich daran)
 # und setzt die Server-Firewall.
-FROM alpine:3.21
+FROM alpine:3.25
 RUN apk add --no-cache iptables
 COPY fw.sh /usr/local/bin/fw.sh
 ENV FW=open
