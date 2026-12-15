@@ -90,6 +90,7 @@ Schätzung in Personentagen für jemanden mit Rust- und Tokio-Erfahrung.
 - Eigener Workflow `.github/workflows/meltingplot.yml`, nur mit Actions von GitHub selbst:
   - bei jedem Push: `cargo test` im Image `rust:1-trixie`, `cargo audit`, Probe-Build des Images für amd64 und arm64.
   - bei einem veröffentlichten GitHub-Release zusätzlich: Image nach `ghcr.io/meltingplot/rustdesk-server`, Tag = Name des Release-Tags. `latest` nur für vollwertige Releases, nicht für Vorabversionen.
+- `latest` hält ein täglicher Lauf aktuell (`meltingplot-rebuild.yml`): Er baut das neueste Release neu, sobald Debian Updates für Pakete des Images hat, und nur dann. Das Dockerfile spielt die Updates selbst ein, weil das Basis-Image `debian:trixie-slim` nur alle ein bis drei Wochen neu gebaut wird; am 2026-12-15 fehlten darin sieben Sicherheitsupdates, darunter glibc und OpenSSL.
 - Das Image hängt an bestandenen Tests. `cargo audit` läuft daneben und blockiert kein Release; bekannte, nicht behebbare Meldungen stehen in `.cargo/audit.toml`.
 - Das Image entsteht aus `docker-meltingplot/Dockerfile`: Aufbau wie `docker-classic` (Programme in `/usr/bin`, Arbeitsverzeichnis `/root`), aber auf `debian:trixie-slim` statt `scratch` und mit `rustdesk-utils`. Die Testumgebung baut aus derselben Datei, getestet wird also, was veröffentlicht wird.
 - Release-Tags heißen `<Version des Originals>-mp<n>`, zum Beispiel `1.1.17-mp1`. Auf dieses Muster reagiert `build.yaml` des Originals nicht; die Datei bleibt unverändert.
@@ -98,7 +99,7 @@ Fertig, wenn: ein Build aus dem Fork als Image in der Registry vorliegt.
 
 Stand 2026-12-15: Die Vorabversion `1.1.17-mp1` liegt für amd64 und arm64 in der Registry; das Paket ist öffentlich. `latest` ist noch nicht gesetzt.
 
-Offen: die Ende-zu-Ende-Szenarien laufen noch nicht im CI; `meltingplot` als Standardzweig des Forks.
+Offen: die Ende-zu-Ende-Szenarien laufen noch nicht im CI.
 
 ### 2. `hbbs`-Patch (2–3)
 

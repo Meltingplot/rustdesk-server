@@ -5,6 +5,7 @@ name: meltingplot
 # ghcr.io/meltingplot/rustdesk-server, Tag = Name des Release-Tags.
 # Release-Tags heißen <Version des Originals>-mp<n>, zum Beispiel 1.1.17-mp1.
 # Auf dieses Muster reagiert build.yaml des Originals nicht.
+# latest hält meltingplot-rebuild.yml aktuell.
 
 on:
   push:
@@ -23,19 +24,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  IMAGE: ghcr.io/meltingplot/rustdesk-server
 
 jobs:
-  test:
-    runs-on: ubuntu-24.04
-    # dasselbe Image, in dem auch das veröffentlichte Image gebaut wird
-    container: rust:1-trixie
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - run: cargo test --locked
-
   # Meldet neue Einträge der RustSec-Datenbank. Das Image hängt nicht daran,
   # damit eine neue Meldung kein Release blockiert, das sie behebt.
   audit:
@@ -48,76 +38,42 @@ jobs:
       - run: cargo install cargo-audit --locked
       - run: cargo audit
 
-  image:
-    needs: test
-    strategy:
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    permissions:
-      contents: read
-      packages: write
-    env:
-      ARCH: ${{ matrix.arch }}
-      TAG: ${{ github.event.release.tag_name }}
-    steps:
-      - name: Release-Tag prüfen
-        if: github.event_name == 'release'
-        run: |
-          if ! printf '%s' "$TAG" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-mp[0-9]+$'; then
-            echo "::error::Release-Tag '$TAG' hat nicht die Form 1.1.17-mp1"
-            exit 1
-          fi
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - name: Image bauen
-        run: |
-          docker build \
-            --file docker-meltingplot/Dockerfile \
-            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --label "org.opencontainers.image.version=${TAG:-dev}" \
-            --label "org.opencontainers.image.licenses=AGPL-3.0-only" \
-            --tag "$IMAGE:build" .
-      - name: Image starten
-        run: |
-          docker run --rm "$IMAGE:build" hbbs --version
-          docker run --rm "$IMAGE:build" hbbr --version
-          docker run --rm "$IMAGE:build" rustdesk-utils genkeypair > /dev/null
-      - name: Image hochladen
-        if: github.event_name == 'release'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker tag "$IMAGE:build" "$IMAGE:$TAG-$ARCH"
-          docker push "$IMAGE:$TAG-$ARCH"
-
-  # Fasst die beiden Architekturen unter einem Tag zusammen.
-  publish:
-    if: github.event_name == 'release'
-    needs: image
+  plan:
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      packages: write
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      tags: ${{ steps.plan.outputs.tags }}
     env:
+      EVENT: ${{ github.event_name }}
       TAG: ${{ github.event.release.tag_name }}
       PRERELEASE: ${{ github.event.release.prerelease }}
-      GH_TOKEN: ${{ github.token }}
     steps:
-      - run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      - name: Tags setzen
+      - id: plan
         run: |
-          set -- --tag "$IMAGE:$TAG"
-          # latest nur für vollwertige Releases, nicht für Vorabversionen
-          if [ "$PRERELEASE" != "true" ]; then
-            set -- "$@" --tag "$IMAGE:latest"
+          version=dev
+          tags=
+          if [ "$EVENT" = release ]; then
+            if ! printf '%s' "$TAG" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-mp[0-9]+$'; then
+              echo "::error::Release-Tag '$TAG' hat nicht die Form 1.1.17-mp1"
+              exit 1
+            fi
+            version=$TAG
+            tags=$TAG
+            # latest nur für vollwertige Releases, nicht für Vorabversionen
+            if [ "$PRERELEASE" != "true" ]; then
+              tags="$tags latest"
+            fi
           fi
-          docker buildx imagetools create "$@" "$IMAGE:$TAG-amd64" "$IMAGE:$TAG-arm64"
-          docker buildx imagetools inspect "$IMAGE:$TAG"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/meltingplot-image.yml
+    with:
+      ref: ${{ github.sha }}
+      version: ${{ needs.plan.outputs.version }}
+      tags: ${{ needs.plan.outputs.tags }}

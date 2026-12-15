@@ -1,0 +1,118 @@
+name: meltingplot image
+
+# Baustein für meltingplot.yml und meltingplot-rebuild.yml: testet einen
+# Quellstand, baut daraus das Image für amd64 und arm64 und veröffentlicht es
+# unter den genannten Tags. Ohne Tags bleibt es beim Probe-Build.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Quellstand, aus dem gebaut wird (Commit, Zweig oder Tag)
+        required: true
+        type: string
+      version:
+        description: Version für das Label des Images
+        type: string
+        default: dev
+      tags:
+        description: Tags, unter denen veröffentlicht wird, durch Leerzeichen getrennt; leer = nicht veröffentlichen
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  IMAGE: ghcr.io/meltingplot/rustdesk-server
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    # dasselbe Image, in dem auch das veröffentlichte Image gebaut wird
+    container: rust:1-trixie
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          submodules: recursive
+      - run: cargo test --locked
+
+  image:
+    needs: test
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      ARCH: ${{ matrix.arch }}
+      TAGS: ${{ inputs.tags }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Quellstand holen
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          submodules: recursive
+          path: src
+      # Das Dockerfile kommt aus dem Stand des Workflows, nicht aus dem
+      # Quellstand: so gilt eine Korrektur daran auch für den Neubau eines
+      # älteren Releases.
+      - name: Bauvorschrift holen
+        uses: actions/checkout@v7
+        with:
+          path: recipe
+      - name: Image bauen
+        run: |
+          docker build --pull \
+            --file recipe/docker-meltingplot/Dockerfile \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$(git -C src rev-parse HEAD)" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.licenses=AGPL-3.0-only" \
+            --tag "$IMAGE:build" src
+      - name: Image starten
+        run: |
+          docker run --rm "$IMAGE:build" hbbs --version
+          docker run --rm "$IMAGE:build" hbbr --version
+          docker run --rm "$IMAGE:build" rustdesk-utils genkeypair > /dev/null
+      - name: Image hochladen
+        if: inputs.tags != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          first=${TAGS%% *}
+          docker tag "$IMAGE:build" "$IMAGE:$first-$ARCH"
+          docker push "$IMAGE:$first-$ARCH"
+
+  # Fasst die beiden Architekturen unter den Tags zusammen.
+  publish:
+    if: inputs.tags != ''
+    needs: image
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAGS: ${{ inputs.tags }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Tags setzen
+        run: |
+          first=${TAGS%% *}
+          set --
+          for tag in $TAGS; do
+            set -- "$@" --tag "$IMAGE:$tag"
+          done
+          docker buildx imagetools create "$@" "$IMAGE:$first-amd64" "$IMAGE:$first-arm64"
+          docker buildx imagetools inspect "$IMAGE:$first"

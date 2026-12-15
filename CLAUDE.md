@@ -66,12 +66,20 @@ Neue Einstellungen (Umgebungsvariable oder `.env`, wie die übrigen):
 
 ## CI und Release
 
-`.github/workflows/meltingplot.yml` ist unser Workflow; `build.yaml` gehört dem Original und bleibt unverändert.
+Unsere Workflows heißen `meltingplot*.yml`; `build.yaml` gehört dem Original und bleibt unverändert.
 
-- Push auf `meltingplot`: `cargo test`, `cargo audit`, Probe-Build des Images für amd64 und arm64.
-- Veröffentlichtes GitHub-Release: zusätzlich Image nach `ghcr.io/meltingplot/rustdesk-server:<Tag>`; `latest` nur, wenn es keine Vorabversion ist.
-- Release-Tags: `<Version des Originals>-mp<n>`, zum Beispiel `1.1.17-mp1`. Andere Formen lehnt der Workflow ab; Tags im Format des Originals würden `build.yaml` auslösen.
-- Das Image entsteht aus `docker-meltingplot/Dockerfile`, derselben Datei wie in der Testumgebung.
+| Datei | Auslöser | Aufgabe |
+|---|---|---|
+| `meltingplot.yml` | Push und Pull Request auf `meltingplot`, veröffentlichtes Release | `cargo audit`; Tests und Probe-Build; beim Release Image unter dem Release-Tag |
+| `meltingplot-rebuild.yml` | täglich 04:17 UTC, von Hand | hält `latest` aktuell |
+| `meltingplot-image.yml` | nur von den beiden anderen | Tests, Image für amd64 und arm64, Veröffentlichung |
+
+- Image: `ghcr.io/meltingplot/rustdesk-server`, gebaut aus `docker-meltingplot/Dockerfile`, derselben Datei wie in der Testumgebung.
+- Release-Tags: `<Version des Originals>-mp<n>`, zum Beispiel `1.1.17-mp1`. Andere Formen lehnt der Workflow ab; Tags im Format des Originals würden `build.yaml` auslösen. Ein Release-Tag wird nach dem ersten Bau nicht mehr überschrieben.
+- `latest` ist das neueste vollwertige Release (solange es nur Vorabversionen gibt, die neueste davon) mit dem aktuellen Stand der Debian-Pakete. Der tägliche Lauf baut nur neu, wenn Debian Updates für Pakete des Images hat oder ein neueres Release vorliegt; sonst bleibt `latest` unverändert, damit ein Server, der `latest` folgt, nicht ohne Grund neu startet.
+- Das Dockerfile spielt die Debian-Updates selbst ein (`apt-get upgrade`), weil das Basis-Image nur alle paar Wochen neu gebaut wird. Der Vergleich in `meltingplot-rebuild.yml` rechnet mit genau diesem Befehl; beide zusammen ändern.
+- Beim Neubau kommt der Quellstand aus dem Release-Tag, das Dockerfile aber aus dem Standardzweig.
+- Zeitgesteuerte Workflows laufen nur vom Standardzweig; deshalb ist `meltingplot` der Standardzweig des Forks. GitHub schaltet sie ab, wenn das Repo 60 Tage ohne Aktivität ist.
 - Neue Meldung von `cargo audit`: beheben oder mit Begründung in `.cargo/audit.toml` eintragen.
 
 ## Verhalten des Clients nachschlagen

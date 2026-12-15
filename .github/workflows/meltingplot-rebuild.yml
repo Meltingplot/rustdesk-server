@@ -1,0 +1,99 @@
+name: meltingplot rebuild
+
+# Hält ghcr.io/meltingplot/rustdesk-server:latest aktuell: täglich wird
+# geprüft, ob Debian für die Pakete des Images Updates hat oder ein neueres
+# Release vorliegt. Nur dann wird neu gebaut und latest ersetzt, damit ein
+# Server, der latest folgt, nicht ohne Grund neu startet.
+#
+# Gebaut wird das neueste vollwertige Release. Solange es nur Vorabversionen
+# gibt, die neueste davon.
+#
+# Zeitgesteuerte Workflows laufen nur vom Standardzweig des Repos.
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Auch ohne Änderung neu bauen
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: meltingplot-rebuild
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/meltingplot/rustdesk-server
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      release: ${{ steps.release.outputs.release }}
+      rebuild: ${{ steps.compare.outputs.rebuild }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Release bestimmen
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # shellcheck disable=SC2016  # $all gehört zu jq, nicht zur Shell
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '
+            [.[] | select(.draft | not)] as $all
+            | ([$all[] | select(.prerelease | not)][0] // $all[0]).tag_name // empty')
+          if ! printf '%s' "$release" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-mp[0-9]+$'; then
+            echo "::error::Kein Release der Form 1.1.17-mp1 gefunden: '$release'"
+            exit 1
+          fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+      - name: Stand vergleichen
+        id: compare
+        env:
+          RELEASE: ${{ steps.release.outputs.release }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          # Paketstand, den ein Neubau jetzt hätte: Basis des Dockerfiles plus Updates.
+          base=$(awk '$1 == "FROM" { base = $2 } END { print base }' docker-meltingplot/Dockerfile)
+          docker pull -q "$base"
+          want=$(docker run --rm -e DEBIAN_FRONTEND=noninteractive "$base" sh -c \
+            'apt-get update -qq > /dev/null && apt-get -y -qq upgrade > /dev/null && dpkg-query -W' | sha256sum)
+          reason=
+          if ! docker pull -q "$IMAGE:latest"; then
+            reason="latest gibt es noch nicht"
+          else
+            have_release=$(docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$IMAGE:latest")
+            have=$(docker run --rm "$IMAGE:latest" dpkg-query -W | sha256sum)
+            if [ "$have_release" != "$RELEASE" ]; then
+              reason="latest ist $have_release, das Release ist $RELEASE"
+            elif [ "$have" != "$want" ]; then
+              reason="Debian hat Updates für Pakete des Images"
+            fi
+          fi
+          if [ -z "$reason" ] && [ "$FORCE" = "true" ]; then
+            reason="von Hand erzwungen"
+          fi
+          if [ -n "$reason" ]; then
+            echo "rebuild=true" >> "$GITHUB_OUTPUT"
+            echo "Neubau von $RELEASE als latest: $reason." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "rebuild=false" >> "$GITHUB_OUTPUT"
+            echo "Kein Neubau: latest ist $RELEASE mit aktuellem Paketstand." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.rebuild == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/meltingplot-image.yml
+    with:
+      ref: ${{ needs.check.outputs.release }}
+      version: ${{ needs.check.outputs.release }}
+      tags: latest
