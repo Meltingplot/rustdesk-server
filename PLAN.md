@@ -209,7 +209,9 @@ Stand 2026-12-15: umgestellt auf die Vorabversion `1.1.17-mp1`, Unterbrechung et
 
 Test am 2026-12-15 mit echten Clients, während in der vorgelagerten Firewall nur TCP 80 und 443 offen waren (21115 bis 21117 von außen geschlossen): zwei Geräte über WSS registriert, zwei Sitzungen über das Relay aufgebaut. Am Server kam in dieser Zeit ausschließlich Verkehr auf 443 an.
 
-Offen: Erreichbarkeit über IPv6, Dauerbetrieb über mehrere Tage, Windows als steuernde Seite ausdrücklich festhalten, vollwertiges Release.
+Seit dem Abend des 2026-12-15 folgt der Server `latest`; Watchtower übernimmt Neubauten selbst. Nach der Umstellung hat sich ein Gerät über IPv6 per WSS registriert, im Log steht seine echte IPv6-Adresse.
+
+Offen: Dauerbetrieb über mehrere Tage, Windows als steuernde Seite ausdrücklich festhalten, vollwertiges Release.
 
 **Summe: 6,5–10 Personentage.** Die Testumgebung kostet gegenüber einer einfachen Testinstanz etwa einen halben bis ganzen Tag mehr und ersetzt dafür den größten Teil der Handtests.
 
